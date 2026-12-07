@@ -4,8 +4,8 @@
 Rendering is opt-in -- see `enabled()` below. On a box with HTML_SERVE_DIR set
 to /home/kyro/html_serve, that means e.g.:
 
-    http://192.168.2.6:8080/ai-digest/       -- the nightly digest
-    http://192.168.2.6:8080/recommender/     -- the shortlist recommender
+    https://kyro.tail97c84e.ts.net:8080/ai-digest/       -- the nightly digest
+    https://kyro.tail97c84e.ts.net:8080/recommender/     -- the shortlist recommender
 
 Every rendered number comes out of the recorded rows, so the page can be
 rebuilt from history at any time without running either job:

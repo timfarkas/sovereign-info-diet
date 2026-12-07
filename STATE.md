@@ -28,11 +28,11 @@ mesh only:
 
 | | page |
 |---|---|
-| digest — AI/tech | <http://192.168.2.6:8080/ai-digest/> |
-| digest — geopolitics | <http://192.168.2.6:8080/digest-geopolitics/> |
-| digest — pandemic | <http://192.168.2.6:8080/digest-pandemic/> |
-| digest — europe | <http://192.168.2.6:8080/digest-europe/> |
-| recommender | <http://192.168.2.6:8080/recommender/> |
+| digest — AI/tech | <https://kyro.tail97c84e.ts.net:8080/ai-digest/> |
+| digest — geopolitics | <https://kyro.tail97c84e.ts.net:8080/digest-geopolitics/> |
+| digest — pandemic | <https://kyro.tail97c84e.ts.net:8080/digest-pandemic/> |
+| digest — europe | <https://kyro.tail97c84e.ts.net:8080/digest-europe/> |
+| recommender | <https://kyro.tail97c84e.ts.net:8080/recommender/> |
 
 Both carry a status pill and a "flagged this run" box, so a dead leg is one
 glance rather than one `grep`. Two things the pages have already shown that
@@ -145,8 +145,8 @@ with the digest). Local *embeddings* fit comfortably. Keep any single job under
   pre-KYRO-30 ranker (`current` labels, bge) is an offline row only. Each
   model carries its vector key as `embedding_`. Each pool's ranked slots are
   team-drafted between them; candidate picks carry slot `<pool>-cand`. Verdict lives on
-  <http://192.168.2.6:8080/recommender/refinement/>; what the encoder reads is
-  on <http://192.168.2.6:8080/recommender/summaries/>.
+  <https://kyro.tail97c84e.ts.net:8080/recommender/refinement/>; what the encoder reads is
+  on <https://kyro.tail97c84e.ts.net:8080/recommender/summaries/>.
 
 ### Numbers as of 2026-09-24
 
