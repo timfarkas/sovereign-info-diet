@@ -36,3 +36,6 @@ logs/
 .model-cache/
 !events_config.example.json
 !research_topics.example.json
+
+# deploy/events-feedback-restart.path watches this
+.restart-events-feedback

@@ -1,0 +1,10 @@
+# kyro restarts the service without sudo: `date > ~/projects/ai-news/.restart-events-feedback`
+[Unit]
+Description=Restart events-feedback when .restart-events-feedback is written
+
+[Path]
+PathChanged=/home/kyro/projects/ai-news/.restart-events-feedback
+Unit=events-feedback-restart.service
+
+[Install]
+WantedBy=multi-user.target

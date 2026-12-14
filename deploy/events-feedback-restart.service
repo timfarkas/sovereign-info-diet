@@ -1,0 +1,6 @@
+[Unit]
+Description=Restart events-feedback (triggered by events-feedback-restart.path)
+
+[Service]
+Type=oneshot
+ExecStart=/bin/systemctl restart events-feedback.service
