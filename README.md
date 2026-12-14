@@ -146,8 +146,23 @@ week covers what is left of that same week.
 2. **clean** -- keep events that start inside the window and are not social-platform
    links, then drop duplicates by cleaned URL or by (title, day).
 3. **score** -- one call with no tools rates every event 0-10 against the interests.
-4. **render** -- in code, not by the model: top picks by score, then the rest by
-   day. So every link in the mail is a URL a search returned.
+4. **render** -- in code, not by the model: top picks by score, then EVERY event
+   by day, top picks included. So every link in the mail is a URL a search
+   returned. Each event carries "more of this / less of this / feedback" links.
+
+**Feedback.** Those links go to `digest/events_feedback.py`, a stdlib web server
+on 127.0.0.1:8794 that root's `tailscale serve` exposes on the tailnet (units in
+`deploy/`). It only records: one JSON line per vote or comment in
+`extracts/events_feedback.jsonl`, with a snapshot of the event it was about. A
+vote is a plain GET, so one click counts -- fine only because no mail provider's
+link scanner can reach a tailnet URL. Its `/` lists all feedback and what has been
+learned. Before researching, the next run folds feedback newer than
+`extracts/events_learned.json`'s `through` into two short notes there (one
+tool-free call): `ranking`, which the scorer gets along with the latest
+`EVENTS_FEEDBACK_EXAMPLES` rows verbatim, and `search`, which every research call
+gets. The notes are printed in the mail's footer. Learning is in-context only:
+nothing is fitted. A failed learning call ranks with the old notes and says so in
+the mail; a dry run never saves new notes.
 
 The city, its timezone and the categories with their interests live in
 `events_config.json` at the repo root. That file is **gitignored**, since it says

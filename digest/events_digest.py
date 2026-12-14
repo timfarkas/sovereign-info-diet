@@ -35,6 +35,7 @@ from urllib.parse import urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
 import config
+import events_feedback as feedback
 import prompts
 from x_scraper import is_blocked_link
 
@@ -78,6 +79,14 @@ SCORE_SCHEMA = {
             "score": {"type": "integer"},
             "why": {"type": "string"},
         }}}},
+}
+
+
+LEARN_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["ranking", "search"],
+    "properties": {"ranking": {"type": "string"}, "search": {"type": "string"}},
 }
 
 
@@ -173,12 +182,14 @@ def cost_of(response) -> Tuple[float, int]:
     return dollars + searches * config.WEB_SEARCH_PRICE_PER_CALL, searches
 
 
-def research(client, category: Dict, start: date, end: date) -> Dict:
+def research(client, category: Dict, start: date, end: date, learned: Dict) -> Dict:
     prompt = prompts.EVENTS_RESEARCH.format(
         city=SETTINGS["city"], timezone=SETTINGS["timezone"],
         start=start.isoformat(), end=end.isoformat(),
         category=category["name"], interests=category["interests"],
-        hints=category["hints"])
+        hints=category["hints"],
+        learned_search=prompts.EVENTS_RESEARCH_LEARNED.format(search=learned["search"])
+        if learned.get("search") else "")
     r = _respond(client, input=prompt, tools=[{"type": "web_search"}],
                  text={"format": {"type": "json_schema", "name": "events",
                                   "schema": EVENT_SCHEMA, "strict": True}})
@@ -191,7 +202,8 @@ def research(client, category: Dict, start: date, end: date) -> Dict:
     return {"events": events, "cost": dollars, "searches": searches}
 
 
-def score(client, events: List[Dict]) -> Tuple[Dict[int, Dict], float]:
+def score(client, events: List[Dict], learned: Dict,
+          rows: List[Dict]) -> Tuple[Dict[int, Dict], float]:
     interests = "; ".join(c["interests"] for c in SETTINGS["categories"])
     listing = "\n".join(
         json.dumps({"id": e["id"], "title": e["title"], "start": e["start"],
@@ -199,12 +211,43 @@ def score(client, events: List[Dict]) -> Tuple[Dict[int, Dict], float]:
                     "category": e["category"], "description": e["description"]},
                    ensure_ascii=False)
         for e in events)
+    examples = "\n".join(f"- {feedback.describe(r)}"
+                         for r in rows[-config.EVENTS_FEEDBACK_EXAMPLES:])
+    said = prompts.EVENTS_SCORE_FEEDBACK.format(
+        ranking=learned.get("ranking", "(nothing distilled yet)"),
+        examples=examples) if rows else ""
     r = _respond(client, input=prompts.EVENTS_SCORE.format(
-                     city=SETTINGS["city"], interests=interests, events=listing),
+                     city=SETTINGS["city"], interests=interests, events=listing,
+                     feedback=said),
                  text={"format": {"type": "json_schema", "name": "scores",
                                   "schema": SCORE_SCHEMA, "strict": True}})
     scores = {s["id"]: s for s in json.loads(r.output_text)["scores"]}
     return scores, cost_of(r)[0]
+
+
+def learn(client, rows: List[Dict], learned: Dict) -> Tuple[Dict, float]:
+    """The notes, updated with every feedback row newer than learned["through"].
+
+    No new feedback: the notes come back unchanged and no model is called.
+    The result is saved by the caller, so a dry run learns nothing for good.
+    """
+    new = [r for r in rows if r["ts"] > learned.get("through", "")]
+    if not new:
+        return learned, 0.0
+    categories = "\n".join(f"- {c['name']}: {c['interests']}"
+                           for c in SETTINGS["categories"])
+    r = _respond(client, input=prompts.EVENTS_LEARN.format(
+                     city=SETTINGS["city"], categories=categories,
+                     ranking=learned.get("ranking", ""),
+                     search=learned.get("search", ""),
+                     feedback="\n".join(f"- {feedback.describe(x)}" for x in new)),
+                 text={"format": {"type": "json_schema", "name": "learned",
+                                  "schema": LEARN_SCHEMA, "strict": True}})
+    notes = json.loads(r.output_text)
+    print(f"[events] learned from {len(new)} new feedback rows")
+    return ({**notes, "through": new[-1]["ts"],
+             "updated": datetime.now().astimezone().isoformat(timespec="minutes")},
+            cost_of(r)[0])
 
 
 # =============================================================================
@@ -269,17 +312,25 @@ def _when(e: Dict, with_day: bool) -> str:
     return f"{day}, {time}" if time else day
 
 
-def _line(e: Dict, why: bool) -> str:
+def _feedback_links(e: Dict, digest: str) -> str:
+    base = f"{config.EVENTS_FEEDBACK_URL}/e/{digest}/{e['id']}"
+    return (f'<small><a href="{base}?v=more">more of this</a> · '
+            f'<a href="{base}?v=less">less of this</a> · '
+            f'<a href="{base}">feedback</a></small>')
+
+
+def _line(e: Dict, why: bool, digest: str) -> str:
     """A top pick (`why`: dated, with the scorer's reason) or a by-day line."""
     esc = html.escape
     where = f" — {esc(e['venue'])}" if e.get("venue") else ""
     body = esc(e["why"]) if why else esc(e["description"])
     return (f'<li><strong>{esc(_when(e, with_day=why))}</strong> — '
             f'<a href="{esc(e["url"], quote=True)}">{esc(e["title"])}</a>'
-            f'{where}. {body} <em>[{esc(e["category"])}, {e["score"]}/10]</em></li>')
+            f'{where}. {body} <em>[{esc(e["category"])}, {e["score"]}/10]</em><br>'
+            f'{_feedback_links(e, digest)}</li>')
 
 
-def render(events: List[Dict], start: date, end: date, footer: str,
+def render(events: List[Dict], start: date, end: date, digest: str, footer: str,
            banner: str = "") -> str:
     """Top picks by score, then EVERY event by day, top picks included (Tim,
     KYRO-59: nothing the research found is hidden, and a top pick also sits
@@ -294,11 +345,11 @@ def render(events: List[Dict], start: date, end: date, footer: str,
              banner, "<hr>"]
     if top:
         parts += ["<h3>Top picks</h3>", "<ul>",
-                  *(_line(e, why=True) for e in top), "</ul>"]
+                  *(_line(e, why=True, digest=digest) for e in top), "</ul>"]
     parts.append("<h3>All events, by day</h3>")
     for day in sorted({e["when"].date() for e in events}):
         parts += [f"<h4>{day:%A} {day.day} {day:%B}</h4>", "<ul>",
-                  *(_line(e, why=False) for e in sorted(events, key=lambda e: e["when"])
+                  *(_line(e, why=False, digest=digest) for e in sorted(events, key=lambda e: e["when"])
                     if e["when"].date() == day), "</ul>"]
     parts += ["<hr>", f"<p><em>{footer}</em></p>"]
     return "\n".join(p for p in parts if p)
@@ -330,9 +381,18 @@ def main(argv: List[str] = None) -> int:
     client = _client()
     failed = []
 
+    rows = feedback.load_feedback()
+    learned, cost, learn_failed = feedback.load_learned(), 0.0, False
+    try:
+        learned, cost = learn(client, rows, learned)
+    except Exception as e:
+        # Stale notes beat no digest; the mail says so.
+        print(f"[events] learning FAILED: {type(e).__name__}: {e}")
+        learn_failed = True
+
     def one(cat):
         try:
-            return research(client, cat, start, end)
+            return research(client, cat, start, end, learned)
         except Exception as e:
             print(f"[events] {cat['name']} FAILED: {type(e).__name__}: {e}")
             failed.append(cat["name"])
@@ -341,7 +401,7 @@ def main(argv: List[str] = None) -> int:
     with ThreadPoolExecutor(max_workers=3) as pool:
         found = list(pool.map(one, SETTINGS["categories"]))
     raw = [e for f in found for e in f["events"]]
-    cost = sum(f["cost"] for f in found)
+    cost += sum(f["cost"] for f in found)
     searches = sum(f["searches"] for f in found)
 
     events, dropped = keep(raw, start, end)
@@ -351,7 +411,7 @@ def main(argv: List[str] = None) -> int:
         print("[events] nothing survived -- refusing to mail an empty digest")
         return 1
 
-    scores, score_cost = score(client, events)
+    scores, score_cost = score(client, events, learned, rows)
     cost += score_cost
     unscored = [e["title"] for e in events if e["id"] not in scores]
     if unscored:
@@ -364,18 +424,29 @@ def main(argv: List[str] = None) -> int:
         banner = (f"<p><strong>⚠ Research failed for: "
                   f"{html.escape(', '.join(failed))}</strong> — those categories "
                   f"are missing this week; see ~/logs/ai-digest.log.</p>")
+    if learn_failed:
+        banner += ("<p><strong>⚠ Learning from your feedback failed</strong> — "
+                   "ranked with last week's notes; see ~/logs/ai-digest.log.</p>")
     footer = (f"{len(events)} events from {searches} web searches by "
-              f"{config.SUMMARY_MODEL} — ${cost:.2f}")
-    page = render(events, start, end, footer, banner)
+              f"{config.SUMMARY_MODEL} — ${cost:.2f}. "
+              f'<a href="{config.EVENTS_FEEDBACK_URL}/">All feedback</a>')
+    if learned:
+        footer += ("<br>What your feedback has taught it so far — ranking: "
+                   f"{html.escape(learned['ranking'])} Search: "
+                   f"{html.escape(learned['search'])}")
+    # Per run, not per day: the mail's feedback links name this run's events
+    # file, so a forced re-run the same day must not overwrite it.
+    digest = f"{now:%Y%m%d%H%M%S}"
+    page = render(events, start, end, digest, footer, banner)
 
     if cost > config.EVENTS_COST_CEILING_USD:
         print(f"[events] WARNING: cost ${cost:.3f} is over the "
               f"${config.EVENTS_COST_CEILING_USD:.2f} ceiling")
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    out = OUT_DIR / f"summary_events_{today:%Y%m%d}.html"
+    out = OUT_DIR / f"summary_events_{digest}.html"
     out.write_text(page, encoding="utf-8")
-    (OUT_DIR / f"events_{today:%Y%m%d}.json").write_text(json.dumps(
+    (OUT_DIR / f"events_{digest}.json").write_text(json.dumps(
         {"window": [start.isoformat(), end.isoformat()], "dropped": dropped,
          "failed": failed, "cost": cost, "searches": searches,
          "events": [{**e, "when": e["when"].isoformat()} for e in events]},
@@ -389,6 +460,9 @@ def main(argv: List[str] = None) -> int:
     if not send_email(subject, page, to_email=recipients_for(full=False)):
         return 1
     STATE_PATH.write_text(json.dumps({"last_success": today.isoformat()}))
+    if learned:
+        feedback.LEARNED_PATH.write_text(json.dumps(learned, ensure_ascii=False,
+                                                    indent=1))
     return 0
 
 
