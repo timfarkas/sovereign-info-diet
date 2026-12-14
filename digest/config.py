@@ -135,10 +135,13 @@ EVENTS_CONFIG_PATH = _Path(__file__).resolve().parent.parent / "events_config.js
 EVENTS_WEEKDAY = 6               # 0=Mon .. 6=Sun, in the config's timezone. The send
                                  # day; the digest covers the seven days after it.
 EVENTS_TOP_PICKS = 8             # at most this many in "top picks"
-EVENTS_MIN_SCORE = 6             # 0-10; below this an event is not mailed at all.
-                                 # At 4 the first run (2026-10-31) mailed 46 of 49.
 EVENTS_TOP_SCORE = 7             # at or above this it is eligible for top picks
 EVENTS_COST_CEILING_USD = 2.50   # warns past this. First run: $1.89, 112 searches
+# The feedback backlink under every event (events_feedback.py, KYRO-59). Tailnet
+# only: the server binds 127.0.0.1 and root's `tailscale serve` exposes the port.
+EVENTS_FEEDBACK_PORT = 8794
+EVENTS_FEEDBACK_URL = f"https://kyro.tail97c84e.ts.net:{EVENTS_FEEDBACK_PORT}"
+EVENTS_FEEDBACK_EXAMPLES = 40    # most recent feedback rows the scorer sees verbatim
 # OpenAI bills each web_search tool call on top of tokens. $10 per 1k calls is
 # the published price for reasoning models as of 2026-10; re-check if the
 # printed cost and the billing page disagree.

@@ -1,0 +1,20 @@
+# installed by root: cp deploy/events-feedback* /etc/systemd/system/ && systemctl daemon-reload
+[Unit]
+Description=events digest feedback -- records more/less/comment clicks from the Sunday mail (tailnet-only, :8794)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kyro
+WorkingDirectory=/home/kyro/projects/ai-news/digest
+ExecStart=/home/kyro/projects/ai-news/digest/.venv/bin/python events_feedback.py
+Environment=PYTHONUNBUFFERED=1
+StandardOutput=append:/home/kyro/logs/events-feedback.log
+StandardError=append:/home/kyro/logs/events-feedback.log
+Restart=always
+RestartSec=3
+MemoryMax=100M
+
+[Install]
+WantedBy=multi-user.target
