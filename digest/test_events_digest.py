@@ -96,24 +96,25 @@ def scored(i, s, **kw):
             "score": s, "why": f"why {i}"}
 
 
-def test_render_splits_top_picks_from_the_rest_and_hides_low_scores():
+def test_render_shows_every_event_and_repeats_top_picks_under_their_day():
     events = [scored(0, 9), scored(1, config.EVENTS_TOP_SCORE),
-              scored(2, config.EVENTS_MIN_SCORE), scored(3, config.EVENTS_MIN_SCORE - 1)]
+              scored(2, config.EVENTS_TOP_SCORE - 1), scored(3, 0)]
     page = ev.render(events, SUN, date(2026, 11, 7), footer="f")
-    top, rest = page.split("<h3>Also this week</h3>")
+    top, by_day = page.split("<h3>All events, by day</h3>")
     assert "Event 0" in top and "Event 1" in top and "why 0" in top
-    assert "Event 2" in rest and "A talk." in rest
+    assert "Event 2" not in top and "Event 3" not in top
+    for i in range(4):                                         # nothing hidden
+        assert f"Event {i}<" in by_day
     assert "<strong>Mon 2 Nov, 19:00</strong>" in top        # top picks carry the day
-    assert "<strong>19:00</strong>" in rest                   # the day is the heading
-    assert "Event 3" not in page
+    assert "<strong>19:00</strong>" in by_day                 # the day is the heading
 
 
-def test_top_picks_are_capped_and_the_overflow_still_appears():
+def test_top_picks_are_capped_and_every_event_is_still_listed_by_day():
     events = [scored(i, 9) for i in range(config.EVENTS_TOP_PICKS + 2)]
-    top, rest = ev.render(events, SUN, date(2026, 11, 7), "f").split(
-        "<h3>Also this week</h3>")
+    top, by_day = ev.render(events, SUN, date(2026, 11, 7), "f").split(
+        "<h3>All events, by day</h3>")
     assert top.count("<li>") == config.EVENTS_TOP_PICKS
-    assert rest.count("<li>") == 2
+    assert by_day.count("<li>") == config.EVENTS_TOP_PICKS + 2
 
 
 def test_third_party_text_is_escaped():

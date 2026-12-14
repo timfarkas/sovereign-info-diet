@@ -281,13 +281,11 @@ def _line(e: Dict, why: bool) -> str:
 
 def render(events: List[Dict], start: date, end: date, footer: str,
            banner: str = "") -> str:
-    """Top picks by score, then everything else worth mailing, by day."""
-    shown = [e for e in events if e["score"] >= config.EVENTS_MIN_SCORE]
-    top = sorted((e for e in shown if e["score"] >= config.EVENTS_TOP_SCORE),
+    """Top picks by score, then EVERY event by day, top picks included (Tim,
+    KYRO-59: nothing the research found is hidden, and a top pick also sits
+    under its day so the day lists read complete)."""
+    top = sorted((e for e in events if e["score"] >= config.EVENTS_TOP_SCORE),
                  key=lambda e: (-e["score"], e["when"]))[:config.EVENTS_TOP_PICKS]
-    top_ids = {e["id"] for e in top}
-    rest = sorted((e for e in shown if e["id"] not in top_ids),
-                  key=lambda e: e["when"])
 
     parts = [f"<h1>{html.escape(SETTINGS["city"])} Events Digest - "
              f"{start.isoformat()}</h1>",
@@ -297,12 +295,11 @@ def render(events: List[Dict], start: date, end: date, footer: str,
     if top:
         parts += ["<h3>Top picks</h3>", "<ul>",
                   *(_line(e, why=True) for e in top), "</ul>"]
-    if rest:
-        parts.append("<h3>Also this week</h3>")
-        for day in sorted({e["when"].date() for e in rest}):
-            parts += [f"<h4>{day:%A} {day.day} {day:%B}</h4>", "<ul>",
-                      *(_line(e, why=False) for e in rest
-                        if e["when"].date() == day), "</ul>"]
+    parts.append("<h3>All events, by day</h3>")
+    for day in sorted({e["when"].date() for e in events}):
+        parts += [f"<h4>{day:%A} {day.day} {day:%B}</h4>", "<ul>",
+                  *(_line(e, why=False) for e in sorted(events, key=lambda e: e["when"])
+                    if e["when"].date() == day), "</ul>"]
     parts += ["<hr>", f"<p><em>{footer}</em></p>"]
     return "\n".join(p for p in parts if p)
 
@@ -367,9 +364,7 @@ def main(argv: List[str] = None) -> int:
         banner = (f"<p><strong>⚠ Research failed for: "
                   f"{html.escape(', '.join(failed))}</strong> — those categories "
                   f"are missing this week; see ~/logs/ai-digest.log.</p>")
-    shown = sum(e["score"] >= config.EVENTS_MIN_SCORE for e in events)
-    footer = (f"{shown} of {len(events)} events shown (score ≥ "
-              f"{config.EVENTS_MIN_SCORE}), from {searches} web searches by "
+    footer = (f"{len(events)} events from {searches} web searches by "
               f"{config.SUMMARY_MODEL} — ${cost:.2f}")
     page = render(events, start, end, footer, banner)
 
@@ -385,7 +380,7 @@ def main(argv: List[str] = None) -> int:
          "failed": failed, "cost": cost, "searches": searches,
          "events": [{**e, "when": e["when"].isoformat()} for e in events]},
         ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"[events] saved {out} -- {shown} shown, ${cost:.3f}")
+    print(f"[events] saved {out} -- {len(events)} events, ${cost:.3f}")
 
     if not mail:
         return 0
